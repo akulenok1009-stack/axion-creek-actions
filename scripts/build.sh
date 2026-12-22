@@ -187,11 +187,20 @@ gofile_upload() {
 START_TIME=$(date +%s)
 CURRENT_STEP="initialization"
 
+copy_diagnostics() {
+    if [ -n "${GITHUB_WORKSPACE:-}" ] && [ -f "${WORK_DIR}/build.log" ]; then
+        mkdir -p "${GITHUB_WORKSPACE}/build-diagnostics"
+        cp -f "${WORK_DIR}/build.log" "${GITHUB_WORKSPACE}/build-diagnostics/build.log" 2>/dev/null || true
+    fi
+}
+
 on_error() {
     local rc="${1:-1}"
     if [ "${BASH_SUBSHELL:-0}" -gt 0 ]; then
         exit "$rc"
     fi
+
+    copy_diagnostics
 
     local elapsed=$(( $(date +%s) - START_TIME ))
     local tail_err=""
@@ -251,8 +260,35 @@ REPO_JOBS="${REPO_JOBS:-$JOBS}"
 if [ "$REPO_JOBS" -gt 24 ]; then
     REPO_JOBS=24
 fi
-repo sync -c -j"$REPO_JOBS" --force-sync --prune \
-    --no-clone-bundle --no-tags --optimized-fetch
+rm -f "${WORK_DIR}/build.log"
+SYNC_ATTEMPTS="${SYNC_ATTEMPTS:-3}"
+if [ "$SYNC_ATTEMPTS" -lt 1 ]; then
+    SYNC_ATTEMPTS=1
+fi
+
+SYNC_RC=1
+for attempt in $(seq 1 "$SYNC_ATTEMPTS"); do
+    if [ "$attempt" -gt 1 ]; then
+        echo "==> Retrying repo sync (attempt ${attempt}/${SYNC_ATTEMPTS}) after transient failures..."
+        sleep 30
+    fi
+
+    set +e
+    repo sync -c -j"$REPO_JOBS" --force-sync --prune \
+        --no-clone-bundle --no-tags --optimized-fetch 2>&1 | tee -a "${WORK_DIR}/build.log"
+    SYNC_RC=${PIPESTATUS[0]}
+    set -e
+
+    if [ "$SYNC_RC" -eq 0 ]; then
+        break
+    fi
+done
+
+copy_diagnostics
+if [ "$SYNC_RC" -ne 0 ]; then
+    echo "Error: repo sync failed after ${SYNC_ATTEMPTS} attempt(s) (exit ${SYNC_RC})." >&2
+    exit "$SYNC_RC"
+fi
 
 CURRENT_STEP="install signing keys"
 echo "==> Installing signing keys..."
@@ -361,6 +397,7 @@ ax -br -j"$(nproc --all)" 2>&1 | tee "${WORK_DIR}/build.log"
 AX_RC=${PIPESTATUS[0]}
 set -e
 set -u
+copy_diagnostics
 if [ "$AX_RC" -ne 0 ]; then
     echo "Error: ax build failed (exit ${AX_RC})." >&2
     if [ -f "${WORK_DIR}/build.log" ]; then

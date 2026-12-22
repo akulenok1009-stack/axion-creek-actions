@@ -147,7 +147,7 @@ jobs:
         with:
           name: build-log-${{ matrix.variant }}-${{ inputs.build_type }}
           path: |
-            ${{ github.workspace }}/../axion-src-${{ matrix.variant }}/build.log
+            build-diagnostics/build.log
           if-no-files-found: ignore
           retention-days: 14
 

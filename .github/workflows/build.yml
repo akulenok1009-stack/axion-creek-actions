@@ -1,10 +1,22 @@
 name: Build AxionOS for Creek
 
-run-name: ${{ inputs.variant }} (${{ inputs.build_type }}) on ${{ inputs.runner }}
+run-name: ${{ inputs.variant }} (${{ inputs.build_type }}) · ${{ inputs.rom_branch }} on ${{ inputs.runner }}
 
 on:
   workflow_dispatch:
     inputs:
+      rom_branch:
+        description: "AxionOS branch (Creek device trees are tuned for lineage-23.2 / Android 16)"
+        type: choice
+        required: true
+        default: lineage-23.2
+        options:
+          - lineage-23.2
+          - lineage-23.1
+          - lineage-23.0
+          - lineage-24.0
+          - lineage-22.2
+          - lineage-22.1
       variant:
         description: "ROM variant to build"
         type: choice
@@ -88,7 +100,7 @@ jobs:
         variant: ${{ fromJSON(needs.prepare.outputs.variants) }}
     env:
       ROM_NAME: AxionOS
-      ROM_BRANCH: lineage-23.2
+      ROM_BRANCH: ${{ inputs.rom_branch }}
       DEVICE: creek
       VARIANT: ${{ matrix.variant }}
       BUILD_TYPE: ${{ inputs.build_type }}

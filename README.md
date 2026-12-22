@@ -1,6 +1,6 @@
 # AxionOS для Xiaomi Creek — сборка в GitHub Actions
 
-Репозиторий для автоматической сборки **AxionOS** (`lineage-23.2`, Android 16) для **Xiaomi Creek** (Redmi 15 4G / POCO M7 4G) на GitHub Actions.
+Репозиторий для автоматической сборки **AxionOS** для **Xiaomi Creek** (Redmi 15 4G / POCO M7 4G) на GitHub Actions. Ветка AxionOS выбирается при запуске workflow (по умолчанию `lineage-23.2`, Android 16).
 
 Workflow поддерживает две сборки:
 
@@ -11,7 +11,7 @@ Workflow поддерживает две сборки:
 
 1. Агрессивно очищает диск раннера, создаёт swap при необходимости и проверяет свободное место.
 2. Устанавливает зависимости сборки AOSP и `repo`.
-3. Делает `repo init`/`repo sync` AxionOS (`https://github.com/AxionAOSP/android.git`, ветка `lineage-23.2`) и применяет `local_manifest.xml` с проектами Creek.
+3. Делает `repo init`/`repo sync` AxionOS (`https://github.com/AxionAOSP/android.git`, выбранная ветка) и применяет `local_manifest.xml` с проектами Creek.
 4. Устанавливает ключи подписи в `vendor/lineage-priv/keys` и добавляет mainline sepolicy-сертификаты в `keys.mk`.
 5. Патчит `TARGET_DISABLE_EPPE := true` в `device/xiaomi/creek/lineage_creek.mk`.
 6. Собирает ROM через `axion creek <build_type> <va|gms>` и `ax -br`.
@@ -90,6 +90,7 @@ GitHub → вкладка **Actions** → **Build AxionOS for Creek** → **Run 
 
 | Параметр | По умолчанию | Описание |
 |---|---|---|
+| `rom_branch` | `lineage-23.2` | Ветка AxionOS: `lineage-23.2`, `lineage-23.1`, `lineage-23.0`, `lineage-24.0`, `lineage-22.2`, `lineage-22.1` |
 | `variant` | `both` | `both` (vanilla + gapps), `vanilla` или `gapps` |
 | `build_type` | `userdebug` | `userdebug`, `user` или `eng` |
 | `runner` | `ubuntu-latest` | Метка раннера: `ubuntu-latest`, другой label или `self-hosted` |
@@ -101,6 +102,7 @@ GitHub → вкладка **Actions** → **Build AxionOS for Creek** → **Run 
 
 ```bash
 gh workflow run "Build AxionOS for Creek" \
+  -f rom_branch=lineage-23.2 \
   -f variant=gapps \
   -f build_type=userdebug \
   -f runner=ubuntu-latest
@@ -122,7 +124,7 @@ scripts/build.sh              # sync, ключи, патчи, сборка, Gofi
 
 ## Источники
 
-- AxionOS: <https://github.com/AxionAOSP/android> (ветка `lineage-23.2`)
+- AxionOS: <https://github.com/AxionAOSP/android> (ветка выбирается параметром `rom_branch`, по умолчанию `lineage-23.2`)
 - Device tree: <https://github.com/XiaomiCreek/android_device_xiaomi_creek> (ветка `cnb`)
 - Остальные Creek-репозитории: <https://github.com/XiaomiCreek> (device/vendor/camera/sepolicy/hardware/kernel)
 - Оригинальные скрипты-референс: <https://github.com/nuruszama/build_scripts>
@@ -135,4 +137,5 @@ scripts/build.sh              # sync, ключи, патчи, сборка, Gofi
 - Бесплатный раннер имеет ~145 ГиБ диска; после очистки доступно ~130–134 ГиБ, чего может не хватить для полного AOSP 16.
 - GitHub-hosted раннеры эфемерны: каждый запуск — чистая сборка с нуля. GitHub Release ограничен 2 ГиБ на ассет; большие ROM лучше публиковать через Gofile/PixelDrain. Для `create_release` на self-hosted раннере должен быть установлен `gh` CLI (на GitHub-hosted он уже есть).
 - Гостевые ссылки Gofile временные; для постоянного хранения используйте свой аккаунт Gofile или PixelDrain.
+- `local_manifest.xml` подбирает проекты Creek под Android 16 / `lineage-23.2`; для других веток AxionOS ревизии device/vendor/hardware в манифесте может потребоваться скорректировать.
 - Не коммитьте `.env`, токены и ключи — используйте GitHub Secrets.

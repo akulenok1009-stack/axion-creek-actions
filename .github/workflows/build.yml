@@ -1,0 +1,160 @@
+name: Build AxionOS for Creek
+
+run-name: ${{ inputs.variant }} (${{ inputs.build_type }}) on ${{ inputs.runner }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "ROM variant to build"
+        type: choice
+        required: true
+        default: both
+        options:
+          - both
+          - vanilla
+          - gapps
+      build_type:
+        description: "Build type"
+        type: choice
+        required: true
+        default: userdebug
+        options:
+          - userdebug
+          - user
+          - eng
+      runner:
+        description: "Runner label: ubuntu-latest, a larger runner label, or self-hosted"
+        type: string
+        required: true
+        default: ubuntu-latest
+      min_free_gb:
+        description: "Minimum free disk (GiB) required before syncing; 0 disables the check"
+        type: string
+        required: true
+        default: "200"
+      swap_gb:
+        description: "Swap file size in GiB for low-RAM runners; 0 disables"
+        type: string
+        required: true
+        default: "16"
+      create_release:
+        description: "Also publish ROM + recovery as a GitHub Release (2 GiB per-file limit)"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-axion-creek-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare variant matrix
+    runs-on: ubuntu-latest
+    outputs:
+      variants: ${{ steps.matrix.outputs.variants }}
+    steps:
+      - name: Compute variant matrix
+        id: matrix
+        shell: bash
+        env:
+          VARIANT: ${{ inputs.variant }}
+        run: |
+          case "$VARIANT" in
+            both)
+              echo 'variants=["vanilla","gapps"]' >> "$GITHUB_OUTPUT"
+              ;;
+            vanilla|gapps)
+              printf 'variants=["%s"]\n' "$VARIANT" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unknown variant: $VARIANT" >&2
+              exit 1
+              ;;
+          esac
+
+  build:
+    name: ${{ matrix.variant }} (${{ inputs.build_type }})
+    needs: prepare
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(needs.prepare.outputs.variants) }}
+    env:
+      ROM_NAME: AxionOS
+      ROM_BRANCH: lineage-23.2
+      DEVICE: creek
+      VARIANT: ${{ matrix.variant }}
+      BUILD_TYPE: ${{ inputs.build_type }}
+      WORK_DIR: ${{ github.workspace }}/../axion-src-${{ matrix.variant }}
+      MIN_FREE_GB: ${{ inputs.min_free_gb }}
+      SWAP_GB: ${{ inputs.swap_gb }}
+      TG_TOKEN: ${{ secrets.TG_TOKEN }}
+      TG_CHAT: ${{ secrets.TG_CHAT }}
+      PIXELDRAIN: ${{ secrets.PIXELDRAIN }}
+      SIGNING_KEYS_B64: ${{ secrets.SIGNING_KEYS_B64 }}
+      BUILD_USERNAME: ${{ vars.BUILD_USERNAME || 'AxionOS' }}
+      BUILD_HOSTNAME: ${{ vars.BUILD_HOSTNAME || 'creek' }}
+      GIT_USERNAME: ${{ vars.GIT_USERNAME || 'github-actions[bot]' }}
+      GIT_EMAIL: ${{ vars.GIT_EMAIL || 'github-actions[bot]@users.noreply.github.com' }}
+    steps:
+      - name: Checkout builder repository
+        uses: actions/checkout@v7
+
+      - name: Prepare runner (disk cleanup, space check, swap)
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash scripts/prepare_runner.sh
+
+      - name: Install build dependencies
+        run: bash scripts/install_deps.sh
+
+      - name: Configure git
+        run: |
+          git config --global user.name "${GIT_USERNAME}"
+          git config --global user.email "${GIT_EMAIL}"
+          git config --global trailer.changeid.key "Change-Id"
+          git lfs install --skip-repo
+
+      - name: Sync AxionOS and build ROM
+        id: build
+        run: bash scripts/build.sh
+
+      - name: Create GitHub Release
+        if: success() && inputs.create_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP_PATH: ${{ steps.build.outputs.zip_path }}
+          RECOVERY_PATH: ${{ steps.build.outputs.recovery_path }}
+          ROM_URL: ${{ steps.build.outputs.rom_url }}
+          REC_URL: ${{ steps.build.outputs.rec_url }}
+          GMS_VARIANT: ${{ steps.build.outputs.gms_variant }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ZIP_PATH:-}" ] || [ ! -f "$ZIP_PATH" ]; then
+            echo "No ROM zip path available; nothing to release." >&2
+            exit 1
+          fi
+
+          tag="axion-creek-${VARIANT}-${BUILD_TYPE}-$(date -u +%Y%m%d-%H%M%S)"
+          notes="AxionOS ${ROM_BRANCH} for Xiaomi Creek (${DEVICE})
+          Variant: ${VARIANT} (${GMS_VARIANT})
+          Build type: ${BUILD_TYPE}
+          Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if [ -n "${ROM_URL:-}" ]; then notes="${notes}"$'\n'"PixelDrain ROM: ${ROM_URL}"; fi
+          if [ -n "${REC_URL:-}" ]; then notes="${notes}"$'\n'"PixelDrain recovery: ${REC_URL}"; fi
+
+          assets=("$ZIP_PATH")
+          if [ -n "${RECOVERY_PATH:-}" ] && [ -f "$RECOVERY_PATH" ]; then
+            assets+=("$RECOVERY_PATH")
+          fi
+
+          gh release create "$tag" "${assets[@]}" \
+            --title "AxionOS Creek ${VARIANT} $(date -u +%F)" \
+            --notes "$notes"

@@ -1,0 +1,44 @@
+name: Diag runner
+on: workflow_dispatch
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Inspect disk and tools
+        shell: bash
+        run: |
+          set -u
+          echo "=== system ==="
+          uname -a
+          nproc
+          free -h
+          echo "=== df ==="
+          df -hT || true
+          echo "=== lsblk ==="
+          lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS || true
+          echo "=== mounts ==="
+          mount | head -80 || true
+          echo "=== /mnt ==="
+          ls -la /mnt 2>&1 | head -30 || true
+          df -h /mnt / /tmp /home /usr/local /opt 2>&1 || true
+          echo "=== top-level usage ==="
+          sudo du -xhd1 / 2>/dev/null | sort -h | tail -30 || true
+          echo "=== /usr/local usage ==="
+          sudo du -xhd1 /usr/local 2>/dev/null | sort -h | tail -25 || true
+          echo "=== /opt usage ==="
+          sudo du -xhd1 /opt 2>/dev/null | sort -h | tail -25 || true
+          echo "=== /usr/share top ==="
+          sudo du -xhd1 /usr/share 2>/dev/null | sort -h | tail -25 || true
+          echo "=== /usr/lib top ==="
+          sudo du -xhd1 /usr/lib 2>/dev/null | sort -h | tail -20 || true
+          echo "=== /var usage ==="
+          sudo du -xhd1 /var 2>/dev/null | sort -h | tail -15 || true
+          echo "=== env relevant ==="
+          env | sort | grep -Ei 'runner|java|android|gradle|node|python|toolcache|temp|workspace' | head -80 || true
+          echo "=== java ==="
+          which java || true
+          java -version 2>&1 || true
+          ls -la /usr/lib/jvm 2>/dev/null || true
+          echo "=== gofile connectivity ==="
+          curl -sS --max-time 20 https://api.gofile.io/servers | head -c 150; echo

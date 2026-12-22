@@ -29,10 +29,10 @@ on:
         required: true
         default: ubuntu-latest
       min_free_gb:
-        description: "Minimum free disk (GiB) required before syncing; 0 disables the check"
+        description: "Minimum free disk (GiB) required before syncing; 0 disables the check (AOSP 16 needs ~250+ GiB)"
         type: string
         required: true
-        default: "200"
+        default: "120"
       swap_gb:
         description: "Swap file size in GiB for low-RAM runners; 0 disables"
         type: string
@@ -98,6 +98,9 @@ jobs:
       TG_TOKEN: ${{ secrets.TG_TOKEN }}
       TG_CHAT: ${{ secrets.TG_CHAT }}
       PIXELDRAIN: ${{ secrets.PIXELDRAIN }}
+      GOFILE_TOKEN: ${{ secrets.GOFILE_TOKEN }}
+      GOFILE_FOLDER_ID: ${{ secrets.GOFILE_FOLDER_ID || vars.GOFILE_FOLDER_ID }}
+      GOFILE_SERVER: ${{ vars.GOFILE_SERVER }}
       SIGNING_KEYS_B64: ${{ secrets.SIGNING_KEYS_B64 }}
       BUILD_USERNAME: ${{ vars.BUILD_USERNAME || 'AxionOS' }}
       BUILD_HOSTNAME: ${{ vars.BUILD_HOSTNAME || 'creek' }}
@@ -134,6 +137,7 @@ jobs:
           RECOVERY_PATH: ${{ steps.build.outputs.recovery_path }}
           ROM_URL: ${{ steps.build.outputs.rom_url }}
           REC_URL: ${{ steps.build.outputs.rec_url }}
+          GOFILE_URL: ${{ steps.build.outputs.gofile_url }}
           GMS_VARIANT: ${{ steps.build.outputs.gms_variant }}
         run: |
           set -euo pipefail
@@ -149,6 +153,7 @@ jobs:
           Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           if [ -n "${ROM_URL:-}" ]; then notes="${notes}"$'\n'"PixelDrain ROM: ${ROM_URL}"; fi
           if [ -n "${REC_URL:-}" ]; then notes="${notes}"$'\n'"PixelDrain recovery: ${REC_URL}"; fi
+          if [ -n "${GOFILE_URL:-}" ]; then notes="${notes}"$'\n'"Gofile (ROM + recovery): ${GOFILE_URL}"; fi
 
           assets=("$ZIP_PATH")
           if [ -n "${RECOVERY_PATH:-}" ] && [ -f "$RECOVERY_PATH" ]; then

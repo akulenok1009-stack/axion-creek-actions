@@ -9,51 +9,60 @@ Workflow поддерживает две сборки:
 
 ## Что делает пайплайн
 
-1. Очищает диск раннера, проверяет свободное место и при необходимости создаёт swap.
+1. Агрессивно очищает диск раннера, создаёт swap при необходимости и проверяет свободное место.
 2. Устанавливает зависимости сборки AOSP и `repo`.
 3. Делает `repo init`/`repo sync` AxionOS (`https://github.com/AxionAOSP/android.git`, ветка `lineage-23.2`) и применяет `local_manifest.xml` с проектами Creek.
 4. Устанавливает ключи подписи в `vendor/lineage-priv/keys` и добавляет mainline sepolicy-сертификаты в `keys.mk`.
 5. Патчит `TARGET_DISABLE_EPPE := true` в `device/xiaomi/creek/lineage_creek.mk`.
 6. Собирает ROM через `axion creek <build_type> <va|gms>` и `ax -br`.
-7. Находит готовый ZIP и `recovery.img`, загружает их на PixelDrain, отправляет уведомления в Telegram и (опционально) создаёт GitHub Release.
+7. Находит готовый ZIP и `recovery.img`, автоматически публикует их на **Gofile**, опционально загружает на PixelDrain, отправляет уведомления в Telegram и (опционально) создаёт GitHub Release.
 
-## ⚠️ Важно: требования к раннеру
+## Очистка диска на бесплатном `ubuntu-latest`
 
-Полная сборка AOSP 16 требует примерно **200–300 ГБ свободного места**, **32+ ГБ RAM** и **8+ ядер**. Стандартный бесплатный `ubuntu-latest` (4 vCPU, 16 ГБ RAM, ~125 ГБ свободно даже после очистки) для этого **не подходит** — workflow заранее остановится с понятной ошибкой, не потратив часы на sync.
+Скрипт `scripts/prepare_runner.sh` удаляет с GitHub-hosted раннера всё, что не нужно для сборки AOSP:
 
-Для проверки используется `min_free_gb` (по умолчанию `200`). Если места меньше, job падает на первом шаге с объяснением.
+- Android SDK/NDK, .NET, Swift, Haskell/ghcup, hosted toolcache;
+- Azure CLI, AWS CLI, Google Cloud SDK, PowerShell, pipx, лишние LLVM/Clang;
+- Docker/containerd-хранилище, apt-кэши, документацию и локали;
+- пользовательские кэши Rust/Cargo, nvm/npm, Gradle, Android и т.п.
 
-### Вариант 1 — GitHub-hosted larger runner (платно)
+На `ubuntu-latest` это освобождает порядка **40+ ГиБ** — свободным становится примерно **125–130 ГиБ** из ~145 ГиБ диска.
 
-Larger runner — это не отдельная технология, а обычный GitHub-hosted раннер с увеличенными ресурсами: GitHub поднимает VM с большим CPU/RAM/диском, а вы платите за минуты работы.
+> ⚠️ Честное ограничение: полная сборка AOSP 16 обычно требует **250–400 ГиБ** (сам checkout ~90–100 ГиБ, `out/` ещё ~100+ ГиБ), 32+ ГиБ RAM и заметно больше 6 часов на 4 vCPU. Поэтому даже после очистки бесплатный `ubuntu-latest` — это попытка «на своих силах», а не гарантия успеха: сборка может упасть из-за нехватки места или таймаута. Workflow по умолчанию ставит `min_free_gb=120`, чтобы попытка вообще стартовала, и предупреждает в логе о нехватке места.
 
-Доступны только организациям на планах **GitHub Team** или **Enterprise Cloud** (личный аккаунт Free/Pro их создать не может), требуют привязанную карту и оплачиваются поминутно даже в публичном репозитории: например, 8-core/32 GB/300 GB — около **$0.022/мин (~$1.32/час)**, 16-core/64 GB/600 GB — около **$0.042/мин (~$2.52/час)**.
+Если места меньше `min_free_gb`, job падает на первом шаге с объяснением. `min_free_gb=0` отключает проверку. Для реальной стабильной сборки всё ещё нужен диск 300+ ГБ; поле `runner` позволяет указать другой label, если он появится.
 
-Нужен минимум **8-core / 32 GB / 300 GB SSD**, лучше **16-core / 64 GB / 600 GB**. Создайте runner в настройках организации (`Settings → Actions → Runners`) и укажите в поле `runner` его метку (например, `ubuntu-8core`).
+## Публикация на Gofile (автоматически)
 
-### Вариант 2 — self-hosted runner (бесплатно по Actions, но нужно своё железо)
+Публикация на **Gofile** включена всегда и **не требует секретов**:
 
-Подойдёт ваш ПК/сервер/mini-PC на Ubuntu 22.04/24.04/26.04 с **300+ ГБ свободного SSD**, **32+ ГБ RAM**, **8+ ядрами** и `sudo` без пароля (нужен для установки пакетов и swap). GitHub Actions в этом случае бесплатно оркестрирует сборку, а вычисления идут на вашей машине.
+- скрипт создаёт гостевой аккаунт через `https://api.gofile.io/accounts`;
+- загружает ZIP и `recovery.img` в одну папку на выбранном сервере Gofile;
+- ссылка на папку (`https://gofile.io/d/...`) доступна:
+  - в логе шага сборки (`ALL DONE: ... GOFILE=...`);
+  - в outputs шага `build` (`gofile_url`);
+  - в Telegram-сообщении о готовой сборке;
+  - в заметках GitHub Release, если включён `create_release`.
 
-1. `Settings → Actions → Runners → New self-hosted runner`
-2. Выполните команды установки и регистрации на машине.
-3. Запустите раннер: `./run.sh` (или установите как сервис).
-4. При запуске workflow укажите `runner = self-hosted`.
+Ошибки Gofile не роняют уже собранную сборку — в лог пишется предупреждение, а остальные ссылки (PixelDrain/Release) остаются доступны.
 
-Скрипты сами установят зависимости и `repo`, если их нет. Исходники каждый раз скачиваются заново в соседнюю папку `axion-src-<variant>` рядом с workspace.
+Гостевые ссылки Gofile временные: не стоит использовать их как единственное долгосрочное хранилище. Если нужен свой аккаунт Gofile, задайте secret `GOFILE_TOKEN` и переменную/секрет `GOFILE_FOLDER_ID` (ID корневой папки аккаунта) — тогда загрузка пойдёт в вашу папку. При необходимости сервер можно зафиксировать переменной `GOFILE_SERVER`.
 
 ## Настройка секретов
 
 Откройте `Settings → Secrets and variables → Actions` и добавьте secrets:
 
-| Secret | Обязателен | Назначение |
+| Secret / Variable | Обязателен | Назначение |
 |---|---|---|
 | `TG_TOKEN` | нет | Токен Telegram-бота от `@BotFather` (можно с префиксом `bot`) |
 | `TG_CHAT` | нет | ID чата/канала/группы для уведомлений |
 | `PIXELDRAIN` | нет | API-ключ PixelDrain для загрузки ROM и `recovery.img` |
+| `GOFILE_TOKEN` | нет | Токен своего аккаунта Gofile (нужен вместе с `GOFILE_FOLDER_ID`; иначе используется гостевой аккаунт) |
+| `GOFILE_FOLDER_ID` | нет | ID корневой папки своего аккаунта Gofile (secret или variable) |
+| `GOFILE_SERVER` | нет | Variable: переопределить сервер загрузки Gofile |
 | `SIGNING_KEYS_B64` | нет | Свои ключи подписи: `base64` от `tar.gz` содержимого `vendor/lineage-priv/keys` |
 
-Если `TG_TOKEN`/`TG_CHAT` не заданы — Telegram-уведомления просто пропускаются. Если не задан `PIXELDRAIN` — сборка продолжится, но ссылок на скачивание не будет (можно включить `create_release`). Если не задан `SIGNING_KEYS_B64` — используются публичные ключи из `saroj-nokia/keys-for-lineage20` (ветка `main`).
+Если `TG_TOKEN`/`TG_CHAT` не заданы — Telegram-уведомления просто пропускаются. Если не задан `PIXELDRAIN` — сборка продолжится, а ссылки останутся на Gofile (или в GitHub Release). Если не задан `SIGNING_KEYS_B64` — используются публичные ключи из `saroj-nokia/keys-for-lineage20` (ветка `main`).
 
 Удобно задать через GitHub CLI:
 
@@ -83,8 +92,8 @@ GitHub → вкладка **Actions** → **Build AxionOS for Creek** → **Run 
 |---|---|---|
 | `variant` | `both` | `both` (vanilla + gapps), `vanilla` или `gapps` |
 | `build_type` | `userdebug` | `userdebug`, `user` или `eng` |
-| `runner` | `ubuntu-latest` | Метка раннера: `ubuntu-latest`, метка larger runner или `self-hosted` |
-| `min_free_gb` | `200` | Минимум свободного места (GiB); `0` отключить проверку |
+| `runner` | `ubuntu-latest` | Метка раннера: `ubuntu-latest`, другой label или `self-hosted` |
+| `min_free_gb` | `120` | Минимум свободного места (GiB); `0` отключить проверку |
 | `swap_gb` | `16` | Размер swap-файла (GiB), создаётся при RAM < 28 ГБ; `0` отключить |
 | `create_release` | `false` | Создать GitHub Release с ZIP и `recovery.img` (лимит 2 ГиБ на файл) |
 
@@ -94,21 +103,21 @@ GitHub → вкладка **Actions** → **Build AxionOS for Creek** → **Run 
 gh workflow run "Build AxionOS for Creek" \
   -f variant=gapps \
   -f build_type=userdebug \
-  -f runner=self-hosted
+  -f runner=ubuntu-latest
 
 gh run watch
 ```
 
-При `variant=both` запускаются два параллельных job'а матрицы — `vanilla` и `gapps`.
+При `variant=both` запускаются два параллельных job'а матрицы — `vanilla` и `gapps` (каждый на своём чистом раннере).
 
 ## Структура репозитория
 
 ```text
 .github/workflows/build.yml   # GitHub Actions workflow (workflow_dispatch)
 local_manifest.xml            # Creek-проекты поверх манифеста AxionOS
-scripts/prepare_runner.sh     # очистка диска, проверка места, swap
+scripts/prepare_runner.sh     # агрессивная очистка диска, swap, проверка места
 scripts/install_deps.sh       # пакеты сборки + repo
-scripts/build.sh              # sync, ключи, патчи, сборка, upload, Telegram
+scripts/build.sh              # sync, ключи, патчи, сборка, Gofile/PixelDrain, Telegram
 ```
 
 ## Источники
@@ -122,6 +131,8 @@ scripts/build.sh              # sync, ключи, патчи, сборка, uplo
 
 ## Ограничения
 
-- Таймаут job'а — 6 часов (`timeout-minutes: 360`), это лимит GitHub-hosted раннеров. На 8+ ядрах сборка обычно укладывается; на слабом self-hosted может потребоваться больше времени.
-- GitHub-hosted раннеры эфемерны: каждый запуск — чистая сборка с нуля. GitHub Release ограничен 2 ГиБ на ассет; большие ROM лучше публиковать через PixelDrain. Для `create_release` на self-hosted раннере должен быть установлен `gh` CLI (на GitHub-hosted он уже есть).
+- Таймаут job'а — 6 часов (`timeout-minutes: 360`), это лимит GitHub-hosted раннеров. На 4 vCPU сборка AOSP 16 с большой вероятностью не уложится.
+- Бесплатный раннер имеет ~145 ГиБ диска; после очистки доступно ~125–130 ГиБ, чего может не хватить для полного AOSP 16.
+- GitHub-hosted раннеры эфемерны: каждый запуск — чистая сборка с нуля. GitHub Release ограничен 2 ГиБ на ассет; большие ROM лучше публиковать через Gofile/PixelDrain. Для `create_release` на self-hosted раннере должен быть установлен `gh` CLI (на GitHub-hosted он уже есть).
+- Гостевые ссылки Gofile временные; для постоянного хранения используйте свой аккаунт Gofile или PixelDrain.
 - Не коммитьте `.env`, токены и ключи — используйте GitHub Secrets.

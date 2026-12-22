@@ -27,6 +27,9 @@ SIGNING_KEYS_BRANCH="${SIGNING_KEYS_BRANCH:-main}"
 TG_TOKEN="${TG_TOKEN:-}"
 TG_CHAT="${TG_CHAT:-${NOTIFY_CHAT:-}}"
 PIXELDRAIN="${PIXELDRAIN:-}"
+GOFILE_TOKEN="${GOFILE_TOKEN:-}"
+GOFILE_FOLDER_ID="${GOFILE_FOLDER_ID:-}"
+GOFILE_SERVER="${GOFILE_SERVER:-}"
 
 case "$VARIANT" in
     vanilla)
@@ -99,10 +102,13 @@ upload_pd() {
     echo "==> Uploading ${filename} to PixelDrain..." >&2
 
     local resp fid
-    resp=$(curl -sS --retry 3 --retry-delay 5 -u ":${PIXELDRAIN}" -T "$file_path" https://pixeldrain.com/api/file/)
+    resp=$(curl -sS --retry 3 --retry-delay 5 -u ":${PIXELDRAIN}" -T "$file_path" https://pixeldrain.com/api/file/) || {
+        echo "Warning: PixelDrain upload request failed for ${filename}." >&2
+        return 1
+    }
     fid=$(printf '%s' "$resp" | jq -r '.id // empty' 2>/dev/null || true)
     if [ -z "$fid" ]; then
-        echo "Error: PixelDrain upload failed for ${filename}: ${resp}" >&2
+        echo "Warning: PixelDrain upload failed for ${filename}: ${resp}" >&2
         return 1
     fi
 
@@ -112,6 +118,70 @@ upload_pd() {
         -d '{"public": true}' >/dev/null || true
 
     echo "https://pixeldrain.com/u/${fid}"
+}
+
+gofile_get_server() {
+    local resp server
+    resp=$(curl -fsS --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 60 \
+        https://api.gofile.io/servers) || return 1
+    server=$(printf '%s' "$resp" | jq -r '.data.servers[0].name // empty' 2>/dev/null || true)
+    if [ -z "$server" ]; then
+        return 1
+    fi
+    GOFILE_SERVER="$server"
+}
+
+gofile_init() {
+    if [ -n "$GOFILE_TOKEN" ] && [ -n "$GOFILE_FOLDER_ID" ]; then
+        echo "==> Using configured Gofile account/folder..." >&2
+        GOFILE_ROOT_FOLDER="$GOFILE_FOLDER_ID"
+    else
+        echo "==> Creating Gofile guest account..." >&2
+        local acct
+        acct=$(curl -fsS --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 60 \
+            -X POST https://api.gofile.io/accounts) || return 1
+        GOFILE_TOKEN=$(printf '%s' "$acct" | jq -r 'select(.status == "ok") | .data.token // empty' 2>/dev/null || true)
+        GOFILE_ROOT_FOLDER=$(printf '%s' "$acct" | jq -r 'select(.status == "ok") | .data.rootFolder // empty' 2>/dev/null || true)
+        if [ -z "$GOFILE_TOKEN" ] || [ -z "$GOFILE_ROOT_FOLDER" ]; then
+            echo "Warning: could not create Gofile guest account: ${acct}" >&2
+            return 1
+        fi
+    fi
+
+    if [ -z "$GOFILE_SERVER" ]; then
+        if ! gofile_get_server; then
+            echo "Warning: could not get a Gofile upload server." >&2
+            return 1
+        fi
+    fi
+}
+
+gofile_upload() {
+    local file_path="$1"
+    local filename resp status url
+    filename=$(basename "$file_path")
+    echo "==> Uploading ${filename} to Gofile (${GOFILE_SERVER})..." >&2
+
+    resp=$(curl -sS --retry 3 --retry-delay 10 --connect-timeout 30 --max-time 1800 \
+        -X POST "https://${GOFILE_SERVER}.gofile.io/contents/uploadfile" \
+        -H "Authorization: Bearer ${GOFILE_TOKEN}" \
+        -H "Accept: application/json" \
+        -H "Expect:" \
+        -F "folderId=${GOFILE_ROOT_FOLDER}" \
+        -F "file=@${file_path}") || {
+        echo "Warning: Gofile upload request failed for ${filename}." >&2
+        return 1
+    }
+
+    status=$(printf '%s' "$resp" | jq -r '.status // empty' 2>/dev/null || true)
+    url=$(printf '%s' "$resp" | jq -r '.data.downloadPage // empty' 2>/dev/null || true)
+    if [ "$status" != "ok" ] || [ -z "$url" ]; then
+        echo "Warning: Gofile upload failed for ${filename}: ${resp:0:500}" >&2
+        return 1
+    fi
+
+    echo "Gofile folder: ${url}" >&2
+    printf '%s\n' "$url"
 }
 
 START_TIME=$(date +%s)
@@ -290,16 +360,51 @@ fi
 
 ROM_URL=""
 REC_URL=""
+GOFILE_URL=""
+GOFILE_REC_UPLOADED=0
+
 if [ -n "$PIXELDRAIN" ]; then
     CURRENT_STEP="upload ROM to PixelDrain"
-    ROM_URL=$(upload_pd "$ZIP_PATH")
+    if ! ROM_URL=$(upload_pd "$ZIP_PATH"); then
+        echo "Warning: PixelDrain upload failed for ROM; continuing without PixelDrain link." >&2
+        ROM_URL=""
+    fi
 
     if [ -n "$REC_PATH" ]; then
         CURRENT_STEP="upload recovery to PixelDrain"
-        REC_URL=$(upload_pd "$REC_PATH")
+        if ! REC_URL=$(upload_pd "$REC_PATH"); then
+            echo "Warning: PixelDrain upload failed for recovery; continuing." >&2
+            REC_URL=""
+        fi
     fi
 else
     echo "Warning: PIXELDRAIN secret is not set; skipping PixelDrain upload." >&2
+fi
+
+if command -v jq >/dev/null 2>&1; then
+    CURRENT_STEP="initialize Gofile upload"
+    if gofile_init; then
+        CURRENT_STEP="upload ROM to Gofile"
+        if ! GOFILE_URL=$(gofile_upload "$ZIP_PATH"); then
+            GOFILE_URL=""
+        fi
+
+        if [ -n "$REC_PATH" ]; then
+            CURRENT_STEP="upload recovery to Gofile"
+            if GOFILE_REC_URL=$(gofile_upload "$REC_PATH"); then
+                GOFILE_REC_UPLOADED=1
+                if [ -z "$GOFILE_URL" ]; then
+                    GOFILE_URL="$GOFILE_REC_URL"
+                fi
+            else
+                GOFILE_REC_URL=""
+            fi
+        fi
+    else
+        echo "Warning: Gofile upload skipped (initialization failed)." >&2
+    fi
+else
+    echo "Warning: jq is not installed; skipping Gofile upload." >&2
 fi
 
 SHA256=$(sha256sum "$ZIP_PATH" | awk '{print $1}')
@@ -313,22 +418,34 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
         echo "recovery_path=${REC_PATH}"
         echo "rom_url=${ROM_URL}"
         echo "rec_url=${REC_URL}"
+        echo "gofile_url=${GOFILE_URL}"
         echo "gms_variant=${GMS_VARIANT}"
     } >> "$GITHUB_OUTPUT"
 fi
 
-LINKS=""
-if [ -n "$ROM_URL" ]; then
-    LINKS="<a href=\"${ROM_URL}\">ROM Download (PixelDrain)</a>"
-fi
-if [ -n "$REC_URL" ]; then
-    if [ -n "$LINKS" ]; then
-        LINKS="${LINKS} | "
+add_link() {
+    local url="$1"
+    local label="$2"
+    if [ -n "$url" ]; then
+        if [ -n "$LINKS" ]; then
+            LINKS="${LINKS} | "
+        fi
+        LINKS="${LINKS}<a href=\"${url}\">${label}</a>"
     fi
-    LINKS="${LINKS}<a href=\"${REC_URL}\">Recovery Download (PixelDrain)</a>"
+}
+
+LINKS=""
+add_link "$ROM_URL" "ROM Download (PixelDrain)"
+add_link "$REC_URL" "Recovery Download (PixelDrain)"
+if [ -n "$GOFILE_URL" ]; then
+    if [ "$GOFILE_REC_UPLOADED" = "1" ]; then
+        add_link "$GOFILE_URL" "ROM + Recovery (Gofile)"
+    else
+        add_link "$GOFILE_URL" "ROM Download (Gofile)"
+    fi
 fi
 if [ -z "$LINKS" ]; then
-    LINKS="PixelDrain secret is not configured; no upload link."
+    LINKS="No upload links available (upload services failed or are not configured)."
 fi
 
 tg_send "🎉 <b>${ROM_NAME} ${ROM_BRANCH} ${VARIANT_LABEL} — Build Ready!</b>
@@ -342,4 +459,4 @@ tg_send "🎉 <b>${ROM_NAME} ${ROM_BRANCH} ${VARIANT_LABEL} — Build Ready!</b>
 
 ${LINKS}${RUN_LINE}"
 
-echo "ALL DONE: ROM=${ROM_URL:-n/a} REC=${REC_URL:-n/a} ZIP=${ZIP_PATH}"
+echo "ALL DONE: ROM=${ROM_URL:-n/a} REC=${REC_URL:-n/a} GOFILE=${GOFILE_URL:-n/a} ZIP=${ZIP_PATH}"

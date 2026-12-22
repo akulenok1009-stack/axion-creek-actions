@@ -56,7 +56,7 @@ ERROR: Not enough free disk space: ${avail_gb} GiB available, ${MIN_FREE_GB} GiB
 
 An AxionOS/AOSP 16 build needs roughly 200-300 GiB of free disk space
 (source sync + build output). Standard GitHub-hosted runners (ubuntu-latest,
-~90 GiB free) are not large enough for a full ROM build.
+~125 GiB free even after cleanup) are not large enough for a full ROM build.
 
 Use one of these options:
   * a larger GitHub-hosted runner with 300+ GB SSD (for example 8-core/32 GB

@@ -255,10 +255,10 @@ tg_send "🔄 <b>${ROM_NAME} ${VARIANT_LABEL} (${DEVICE})</b>
 • Step 2/4: <code>repo sync</code>..."
 
 echo "==> Syncing sources..."
-JOBS="$(nproc --all)"
+JOBS="$(nproc)"
 REPO_JOBS="${REPO_JOBS:-$JOBS}"
-if [ "$REPO_JOBS" -gt 24 ]; then
-    REPO_JOBS=24
+if [ "$REPO_JOBS" -gt 8 ]; then
+    REPO_JOBS=8
 fi
 rm -f "${WORK_DIR}/build.log"
 SYNC_ATTEMPTS="${SYNC_ATTEMPTS:-3}"
@@ -430,7 +430,7 @@ if ! command -v ax >/dev/null 2>&1 && ! declare -F ax >/dev/null 2>&1; then
     exit 127
 fi
 
-ax -br -j"$(nproc --all)" 2>&1 | tee "${WORK_DIR}/build.log"
+ax -br -j"$(nproc)" 2>&1 | tee "${WORK_DIR}/build.log"
 AX_RC=${PIPESTATUS[0]}
 set -e
 set -u

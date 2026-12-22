@@ -5,8 +5,8 @@
 #   - verifies there is enough free disk space
 set -euo pipefail
 
-MIN_FREE_GB="${MIN_FREE_GB:-120}"
-SWAP_GB="${SWAP_GB:-16}"
+MIN_FREE_GB="${MIN_FREE_GB:-250}"
+SWAP_GB="${SWAP_GB:-0}"
 RUNNER_ENVIRONMENT="${RUNNER_ENVIRONMENT:-github-hosted}"
 
 log() { printf '[prepare] %s\n' "$*"; }
@@ -137,9 +137,9 @@ A full AxionOS/AOSP 16 build needs roughly 250-400 GiB of free disk space
 ~145 GiB root disk (~130-134 GiB free after cleanup), so they are still
 below the comfortable minimum.
 
-If you want to try anyway on the free runner, re-run the workflow with
-min_free_gb = 120 (or 0 to disable the check). Expect the build to run out
-of disk during sync or compilation.
+Use a runner with at least 250 GiB of free disk (300+ GiB recommended).
+Set min_free_gb = 0 only to bypass this preflight check; it does not add disk
+space and the build is likely to fail during sync or compilation.
 EOF
     exit 1
 fi

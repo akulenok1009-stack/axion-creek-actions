@@ -41,15 +41,15 @@ on:
         required: true
         default: ubuntu-latest
       min_free_gb:
-        description: "Minimum free disk (GiB) required before syncing; 0 disables the check (AOSP 16 needs ~250+ GiB)"
+        description: "Minimum free disk (GiB) required before syncing; AOSP 16 needs 250-400 GiB"
         type: string
         required: true
-        default: "120"
+        default: "250"
       swap_gb:
-        description: "Swap file size in GiB for low-RAM runners; 0 disables"
+        description: "Optional swap file size in GiB; avoid swap on memory-constrained runners"
         type: string
         required: true
-        default: "16"
+        default: "0"
       create_release:
         description: "Also publish ROM + recovery as a GitHub Release (2 GiB per-file limit)"
         type: boolean

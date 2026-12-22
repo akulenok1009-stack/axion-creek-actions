@@ -394,38 +394,47 @@ echo "==> Building ${ROM_NAME} (${VARIANT_LABEL}) for ${DEVICE}..."
 export BUILD_USERNAME BUILD_HOSTNAME
 export SKIP_ABI_CHECKS=true
 
-set +u
-set +e
+rm -f "${WORK_DIR}/build.log"
+trap - ERR
+set +u +e
 # shellcheck source=/dev/null
-source build/envsetup.sh
+source build/envsetup.sh >> "${WORK_DIR}/build.log" 2>&1
 ENVSETUP_RC=$?
 if [ "$ENVSETUP_RC" -ne 0 ]; then
     echo "Error: sourcing build/envsetup.sh failed (exit ${ENVSETUP_RC})." >&2
+    tail -n 100 "${WORK_DIR}/build.log" >&2
+    copy_diagnostics
     exit "$ENVSETUP_RC"
 fi
 
 if ! command -v axion >/dev/null 2>&1 && ! declare -F axion >/dev/null 2>&1; then
     echo "Error: axion command/function was not provided by build/envsetup.sh." >&2
+    tail -n 100 "${WORK_DIR}/build.log" >&2
+    copy_diagnostics
     exit 127
 fi
 
-axion "$DEVICE" "$BUILD_TYPE" "$GMS_VARIANT"
+axion "$DEVICE" "$BUILD_TYPE" "$GMS_VARIANT" >> "${WORK_DIR}/build.log" 2>&1
 AXION_RC=$?
 if [ "$AXION_RC" -ne 0 ]; then
     echo "Error: axion configuration failed (exit ${AXION_RC})." >&2
+    tail -n 100 "${WORK_DIR}/build.log" >&2
+    copy_diagnostics
     exit "$AXION_RC"
 fi
 
 if ! command -v ax >/dev/null 2>&1 && ! declare -F ax >/dev/null 2>&1; then
     echo "Error: ax build command/function was not provided by build/envsetup.sh." >&2
+    tail -n 100 "${WORK_DIR}/build.log" >&2
+    copy_diagnostics
     exit 127
 fi
 
-rm -f "${WORK_DIR}/build.log"
 ax -br -j"$(nproc --all)" 2>&1 | tee "${WORK_DIR}/build.log"
 AX_RC=${PIPESTATUS[0]}
 set -e
 set -u
+trap 'on_error $?' ERR
 copy_diagnostics
 if [ "$AX_RC" -ne 0 ]; then
     echo "Error: ax build failed (exit ${AX_RC})." >&2

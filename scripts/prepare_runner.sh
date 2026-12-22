@@ -134,7 +134,7 @@ ERROR: Not enough free disk space: ${avail_gb} GiB available, ${MIN_FREE_GB} GiB
 
 A full AxionOS/AOSP 16 build needs roughly 250-400 GiB of free disk space
 (source checkout + build output). Standard GitHub-hosted runners have a
-~145 GiB root disk (~125-130 GiB free after cleanup), so they are still
+~145 GiB root disk (~130-134 GiB free after cleanup), so they are still
 below the comfortable minimum.
 
 If you want to try anyway on the free runner, re-run the workflow with

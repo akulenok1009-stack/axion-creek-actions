@@ -141,6 +141,16 @@ jobs:
         id: build
         run: bash scripts/build.sh
 
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ matrix.variant }}-${{ inputs.build_type }}
+          path: |
+            ${{ github.workspace }}/../axion-src-${{ matrix.variant }}/build.log
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Create GitHub Release
         if: success() && inputs.create_release == true
         env:

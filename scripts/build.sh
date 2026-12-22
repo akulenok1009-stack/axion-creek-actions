@@ -330,11 +330,45 @@ export BUILD_USERNAME BUILD_HOSTNAME
 export SKIP_ABI_CHECKS=true
 
 set +u
+set +e
 # shellcheck source=/dev/null
 source build/envsetup.sh
+ENVSETUP_RC=$?
+if [ "$ENVSETUP_RC" -ne 0 ]; then
+    echo "Error: sourcing build/envsetup.sh failed (exit ${ENVSETUP_RC})." >&2
+    exit "$ENVSETUP_RC"
+fi
+
+if ! command -v axion >/dev/null 2>&1 && ! declare -F axion >/dev/null 2>&1; then
+    echo "Error: axion command/function was not provided by build/envsetup.sh." >&2
+    exit 127
+fi
+
 axion "$DEVICE" "$BUILD_TYPE" "$GMS_VARIANT"
+AXION_RC=$?
+if [ "$AXION_RC" -ne 0 ]; then
+    echo "Error: axion configuration failed (exit ${AXION_RC})." >&2
+    exit "$AXION_RC"
+fi
+
+if ! command -v ax >/dev/null 2>&1 && ! declare -F ax >/dev/null 2>&1; then
+    echo "Error: ax build command/function was not provided by build/envsetup.sh." >&2
+    exit 127
+fi
+
+rm -f "${WORK_DIR}/build.log"
 ax -br -j"$(nproc --all)" 2>&1 | tee "${WORK_DIR}/build.log"
+AX_RC=${PIPESTATUS[0]}
+set -e
 set -u
+if [ "$AX_RC" -ne 0 ]; then
+    echo "Error: ax build failed (exit ${AX_RC})." >&2
+    if [ -f "${WORK_DIR}/build.log" ]; then
+        echo "==> Final build errors:" >&2
+        tail -n 100 "${WORK_DIR}/build.log" >&2
+    fi
+    exit "$AX_RC"
+fi
 
 CURRENT_STEP="collect outputs"
 echo "==> Collecting build outputs..."

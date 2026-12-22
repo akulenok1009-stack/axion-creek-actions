@@ -274,7 +274,7 @@ for attempt in $(seq 1 "$SYNC_ATTEMPTS"); do
     fi
 
     set +e
-    repo sync -c -j"$REPO_JOBS" --force-sync --prune \
+    GIT_LFS_SKIP_SMUDGE=1 repo sync -c -j"$REPO_JOBS" --force-sync --prune \
         --no-clone-bundle --no-tags --optimized-fetch 2>&1 | tee -a "${WORK_DIR}/build.log"
     SYNC_RC=${PIPESTATUS[0]}
     set -e
@@ -288,6 +288,35 @@ copy_diagnostics
 if [ "$SYNC_RC" -ne 0 ]; then
     echo "Error: repo sync failed after ${SYNC_ATTEMPTS} attempt(s) (exit ${SYNC_RC})." >&2
     exit "$SYNC_RC"
+fi
+
+LFS_ATTEMPTS="${LFS_ATTEMPTS:-5}"
+if [ "$LFS_ATTEMPTS" -lt 1 ]; then
+    LFS_ATTEMPTS=1
+fi
+
+LFS_RC=1
+for attempt in $(seq 1 "$LFS_ATTEMPTS"); do
+    if [ "$attempt" -gt 1 ]; then
+        delay=$((30 * (2 ** (attempt - 2))))
+        echo "==> Retrying Git LFS downloads (attempt ${attempt}/${LFS_ATTEMPTS}) in ${delay}s..."
+        sleep "$delay"
+    fi
+
+    set +e
+    repo forall -j"$REPO_JOBS" -c 'git lfs pull' 2>&1 | tee -a "${WORK_DIR}/build.log"
+    LFS_RC=${PIPESTATUS[0]}
+    set -e
+
+    if [ "$LFS_RC" -eq 0 ]; then
+        break
+    fi
+done
+
+copy_diagnostics
+if [ "$LFS_RC" -ne 0 ]; then
+    echo "Error: Git LFS downloads failed after ${LFS_ATTEMPTS} attempt(s) (exit ${LFS_RC})." >&2
+    exit "$LFS_RC"
 fi
 
 CURRENT_STEP="install signing keys"
